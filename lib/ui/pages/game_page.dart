@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:connect_four_flutter/controllers/game_controller.dart';
 import 'package:connect_four_flutter/ui/widgets/action_buttons_row.dart';
+import 'package:connect_four_flutter/ui/widgets/board_grid.dart';
 import 'package:connect_four_flutter/ui/widgets/difficulty_selector.dart';
 import 'package:connect_four_flutter/ui/widgets/header_title.dart';
 import 'package:connect_four_flutter/ui/widgets/scoreboard_row.dart';
@@ -68,6 +69,17 @@ class _GamePageState extends State<GamePage> {
                         isGameOver: _controller.isGameOver,
                         isCpuThinking: _controller.isCpuThinking,
                         winner: _controller.winner,
+                      ),
+                      const SizedBox(height: 16),
+                      BoardGrid(
+                        board: _controller.board,
+                        winCells: _controller.winCells,
+                        lastMoveIndex: _controller.lastMoveIndex,
+                        movesCount: _controller.moves,
+                        interactive:
+                            !_controller.isGameOver &&
+                            !_controller.isCpuThinking,
+                        onColumnTap: _controller.playHumanColumn,
                       ),
                       const SizedBox(height: 16),
                       ActionButtonsRow(
