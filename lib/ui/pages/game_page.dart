@@ -3,6 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:connect_four_flutter/controllers/game_controller.dart';
+import 'package:connect_four_flutter/ui/widgets/action_buttons_row.dart';
+import 'package:connect_four_flutter/ui/widgets/difficulty_selector.dart';
+import 'package:connect_four_flutter/ui/widgets/header_title.dart';
+import 'package:connect_four_flutter/ui/widgets/scoreboard_row.dart';
+import 'package:connect_four_flutter/ui/widgets/status_banner.dart';
 
 class GamePage extends StatefulWidget {
   const GamePage({super.key, this.controller});
@@ -33,12 +38,47 @@ class _GamePageState extends State<GamePage> {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
+    return Scaffold(
       body: SafeArea(
         child: Center(
-          child: Text(
-            'Lig 4',
-            style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: ListenableBuilder(
+                listenable: _controller,
+                builder: (context, _) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const HeaderTitle(),
+                      const SizedBox(height: 16),
+                      ScoreboardRow(
+                        humanWins: _controller.humanWins,
+                        draws: _controller.draws,
+                        cpuWins: _controller.cpuWins,
+                      ),
+                      const SizedBox(height: 14),
+                      DifficultySelector(
+                        selected: _controller.difficulty,
+                        onChanged: _controller.setDifficulty,
+                      ),
+                      const SizedBox(height: 14),
+                      StatusBanner(
+                        isGameOver: _controller.isGameOver,
+                        isCpuThinking: _controller.isCpuThinking,
+                        winner: _controller.winner,
+                      ),
+                      const SizedBox(height: 16),
+                      ActionButtonsRow(
+                        onNewGame: _controller.newGame,
+                        onResetScore: _controller.resetScore,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ),
