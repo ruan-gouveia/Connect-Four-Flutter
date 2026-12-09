@@ -1,0 +1,208 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:connect_four_flutter/controllers/game_controller.dart';
+import 'package:connect_four_flutter/core/theme/nb_theme.dart';
+import 'package:connect_four_flutter/logic/cpu_ai.dart';
+import 'package:connect_four_flutter/models/cpu_difficulty.dart';
+import 'package:connect_four_flutter/models/game_state.dart';
+import 'package:connect_four_flutter/models/player.dart';
+import 'package:connect_four_flutter/services/game_storage_service.dart';
+import 'package:connect_four_flutter/ui/pages/game_page.dart';
+import 'package:connect_four_flutter/ui/widgets/action_buttons_row.dart';
+import 'package:connect_four_flutter/ui/widgets/board_grid.dart';
+import 'package:connect_four_flutter/ui/widgets/difficulty_selector.dart';
+import 'package:connect_four_flutter/ui/widgets/disc_cell.dart';
+import 'package:connect_four_flutter/ui/widgets/header_title.dart';
+import 'package:connect_four_flutter/ui/widgets/scoreboard_row.dart';
+import 'package:connect_four_flutter/ui/widgets/status_banner.dart';
+
+class _ScriptedCpuAi extends CpuAi {
+  _ScriptedCpuAi(this.moves);
+
+  final List<int> moves;
+  int _index = 0;
+
+  @override
+  Future<int> chooseMove(List<Player> board, CpuDifficulty difficulty) async {
+    if (moves.isEmpty) return -1;
+    final col = moves[_index < moves.length ? _index : moves.length - 1];
+    _index++;
+    return col;
+  }
+}
+
+class _MemoryStorage extends GameStorageService {
+  GameSnapshot? snapshot;
+
+  @override
+  Future<GameSnapshot?> loadSnapshot() async => snapshot;
+
+  @override
+  Future<void> saveSnapshot(GameSnapshot snapshot) async {
+    this.snapshot = snapshot;
+  }
+}
+
+Future<void> _setSurfaceSize(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('GamePage responsive layout & integration', () {
+    testWidgets(
+      'connects all HUD widgets and BoardGrid to GameController in real time',
+      (WidgetTester tester) async {
+        await _setSurfaceSize(tester, const Size(412, 915));
+
+        final controller = GameController(
+          ai: _ScriptedCpuAi([6, 6, 6]),
+          cpuMoveDelay: const Duration(milliseconds: 20),
+          storage: _MemoryStorage(),
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NbTheme.light,
+            home: GamePage(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(HeaderTitle), findsOneWidget);
+        expect(find.byType(ScoreboardRow), findsOneWidget);
+        expect(find.byType(DifficultySelector), findsOneWidget);
+        expect(find.byType(StatusBanner), findsOneWidget);
+        expect(find.byType(BoardGrid), findsOneWidget);
+        expect(find.byType(ActionButtonsRow), findsOneWidget);
+        expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
+
+        // Altera dificuldade
+        await tester.tap(find.text('Difícil'));
+        await tester.pumpAndSettle();
+        expect(controller.difficulty, CpuDifficulty.hard);
+
+        // Faz 4 jogadas nas colunas 0, 1, 2, 3 para vitória horizontal
+        for (var col = 0; col < 3; col++) {
+          final cellInColumn = find.byType(DiscCell).at(col * 6);
+          await tester.tap(cellInColumn);
+          await tester.pump();
+          expect(find.text('CPU pensando...'), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(find.byType(DiscCell).at(3 * 6));
+        await tester.pumpAndSettle();
+
+        expect(controller.isGameOver, isTrue);
+        expect(controller.winner, Player.human);
+        expect(controller.humanWins, 1);
+        expect(find.text('Você venceu!'), findsOneWidget);
+
+        // Nova partida preserva placar
+        await tester.tap(find.text('Nova partida'));
+        await tester.pumpAndSettle();
+        expect(controller.moves, 0);
+        expect(controller.humanWins, 1);
+        expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
+
+        // Zerar placar limpa vitórias
+        await tester.tap(find.text('Zerar placar'));
+        await tester.pumpAndSettle();
+        expect(controller.humanWins, 0);
+      },
+    );
+
+    testWidgets(
+      'uses vertical portrait layout on tall screens and two-column landscape layout on short wide screens',
+      (WidgetTester tester) async {
+        final controller = GameController(storage: _MemoryStorage());
+        addTearDown(controller.dispose);
+
+        // Retrato (celular)
+        await _setSurfaceSize(tester, const Size(390, 844));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NbTheme.light,
+            home: GamePage(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final portraitHeader = tester.getCenter(find.byType(HeaderTitle));
+        final portraitBoard = tester.getCenter(find.byType(BoardGrid));
+        final portraitActions = tester.getCenter(find.byType(ActionButtonsRow));
+
+        expect(portraitHeader.dy, lessThan(portraitBoard.dy));
+        expect(portraitBoard.dy, lessThan(portraitActions.dy));
+        expect((portraitHeader.dx - portraitBoard.dx).abs(), lessThan(5));
+
+        // Paisagem larga/baixa (Desktop/Web ou celular girado)
+        tester.view.physicalSize = const Size(1024, 600);
+        await tester.pumpAndSettle();
+
+        final landscapeHeader = tester.getCenter(find.byType(HeaderTitle));
+        final landscapeBoard = tester.getCenter(find.byType(BoardGrid));
+        final landscapeActions = tester.getCenter(
+          find.byType(ActionButtonsRow),
+        );
+
+        expect(landscapeHeader.dx, lessThan(landscapeBoard.dx));
+        expect(landscapeActions.dx, lessThan(landscapeBoard.dx));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    final resolutions = <({String name, Size size})>[
+      (name: 'small phone portrait (320x568)', size: const Size(320, 568)),
+      (name: 'compact Android portrait (360x640)', size: const Size(360, 640)),
+      (name: 'standard phone portrait (390x844)', size: const Size(390, 844)),
+      (name: 'small phone landscape (667x375)', size: const Size(667, 375)),
+      (name: 'modern phone landscape (844x390)', size: const Size(844, 390)),
+      (name: 'tablet portrait (768x1024)', size: const Size(768, 1024)),
+      (name: 'short desktop landscape (1024x600)', size: const Size(1024, 600)),
+      (name: 'default desktop window (1280x720)', size: const Size(1280, 720)),
+      (name: 'laptop browser viewport (1280x650)', size: const Size(1280, 650)),
+      (name: 'tiny square window (400x350)', size: const Size(400, 350)),
+      (name: 'ultra-short wide window (800x280)', size: const Size(800, 280)),
+    ];
+
+    for (final entry in resolutions) {
+      testWidgets('renders with zero overflow on ${entry.name}', (
+        WidgetTester tester,
+      ) async {
+        await _setSurfaceSize(tester, entry.size);
+        final controller = GameController(storage: _MemoryStorage());
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NbTheme.light,
+            home: GamePage(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(HeaderTitle), findsOneWidget);
+        expect(find.byType(ScoreboardRow), findsOneWidget);
+        expect(find.byType(DifficultySelector), findsOneWidget);
+        expect(find.byType(StatusBanner), findsOneWidget);
+        expect(find.byType(BoardGrid), findsOneWidget);
+        expect(find.byType(ActionButtonsRow), findsOneWidget);
+      });
+    }
+  });
+}
