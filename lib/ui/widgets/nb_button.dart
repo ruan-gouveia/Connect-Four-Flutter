@@ -74,12 +74,15 @@ class _NbButtonState extends State<NbButton> {
             ],
           ),
           child: Center(
-            child: Text(
-              widget.label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: widget.fontSize,
-                fontWeight: FontWeight.w900,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                widget.label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: widget.fontSize,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
             ),
           ),
