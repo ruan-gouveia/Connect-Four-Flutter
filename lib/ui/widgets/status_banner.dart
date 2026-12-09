@@ -35,10 +35,11 @@ class StatusBanner extends StatelessWidget {
       width: double.infinity,
       child: NbBox(
         color: color,
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
         child: Center(
           child: Text(
             text,
+            textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
           ),
         ),
