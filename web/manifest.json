@@ -1,11 +1,11 @@
 {
-    "name": "connect_four_flutter",
-    "short_name": "connect_four_flutter",
+    "name": "Lig 4",
+    "short_name": "Lig 4",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#D9C8FF",
+    "theme_color": "#D9C8FF",
+    "description": "Lig 4 - Connect Four em Flutter.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
