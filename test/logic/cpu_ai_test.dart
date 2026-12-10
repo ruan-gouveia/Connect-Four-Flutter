@@ -36,6 +36,32 @@ void main() {
       expect(board, originalBoard);
     });
 
+    test('vence na vertical em um lance no modo difícil', () async {
+      final board = BoardEngine.createEmptyBoard();
+      _drop(board, 2, Player.cpu);
+      _drop(board, 2, Player.cpu);
+      _drop(board, 2, Player.cpu);
+
+      expect(await ai.chooseMove(board, CpuDifficulty.hard), 2);
+    });
+
+    test(
+      'prioriza vitória imediata sobre bloqueio de ameaça do humano no modo difícil',
+      () async {
+        final board = BoardEngine.createEmptyBoard();
+        // Humano ameaça na coluna 3 (linha 5: colunas 0, 1, 2)
+        _drop(board, 0, Player.human);
+        _drop(board, 1, Player.human);
+        _drop(board, 2, Player.human);
+        // CPU tem vitória imediata na coluna 6 (empilhamento vertical)
+        _drop(board, 6, Player.cpu);
+        _drop(board, 6, Player.cpu);
+        _drop(board, 6, Player.cpu);
+
+        expect(await ai.chooseMove(board, CpuDifficulty.hard), 6);
+      },
+    );
+
     test(
       'bloqueia a vitória horizontal imediata do humano no modo difícil',
       () async {
@@ -104,13 +130,38 @@ void main() {
     });
 
     test(
+      'retorna somente uma coluna disponível em todos os níveis mesmo com colunas cheias',
+      () async {
+        final board = BoardEngine.createEmptyBoard();
+        // Preenche colunas 0, 1, 2, 4, 5 e 6 sem formar 4 em linha, deixando apenas coluna 3 livre
+        for (var row = 0; row < BoardEngine.rows; row++) {
+          for (final col in [0, 1, 2, 4, 5, 6]) {
+            final isHuman = row < 3 ? col.isEven : col.isOdd;
+            board[BoardEngine.indexOf(row, col)] = isHuman
+                ? Player.human
+                : Player.cpu;
+          }
+        }
+        expect(BoardEngine.winnerOf(board), Player.none);
+
+        final aiWithSeed = CpuAi(random: math.Random(42));
+        for (final difficulty in CpuDifficulty.values) {
+          for (var attempt = 0; attempt < 5; attempt++) {
+            final move = await aiWithSeed.chooseMove(board, difficulty);
+            expect(move, 3);
+          }
+        }
+      },
+    );
+
+    test(
       'retorna somente uma coluna disponível nos níveis aleatórios',
       () async {
         final board = BoardEngine.createEmptyBoard();
         final availableColumns = <int>{0, 1, 2, 3, 4, 5, 6};
         final aiWithSeed = CpuAi(random: math.Random(0));
 
-        for (final difficulty in [CpuDifficulty.easy, CpuDifficulty.medium]) {
+        for (final difficulty in CpuDifficulty.values) {
           expect(
             availableColumns.contains(
               await aiWithSeed.chooseMove(board, difficulty),

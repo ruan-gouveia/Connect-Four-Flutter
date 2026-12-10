@@ -106,6 +106,43 @@ void main() {
       expect(BoardEngine.winnerOf(board), Player.human);
     });
 
+    test(
+      'deve detectar vitória em todas as 69 janelas possíveis para humano e CPU',
+      () {
+        for (final player in [Player.human, Player.cpu]) {
+          for (final window in BoardEngine.windows) {
+            final board = BoardEngine.createEmptyBoard();
+            for (final index in window) {
+              board[index] = player;
+            }
+
+            expect(BoardEngine.winnerOf(board), player);
+            expect(BoardEngine.winningLine(board), window);
+            expect(BoardEngine.isDraw(board), isFalse);
+          }
+        }
+      },
+    );
+
+    test('não deve declarar vitória com apenas 3 fichas alinhadas', () {
+      final board = BoardEngine.createEmptyBoard();
+      for (int c = 0; c < 3; c++) {
+        board[BoardEngine.indexOf(5, c)] = Player.human;
+      }
+
+      expect(BoardEngine.winningLine(board), isNull);
+      expect(BoardEngine.winnerOf(board), Player.none);
+      expect(BoardEngine.isDraw(board), isFalse);
+    });
+
+    test('não deve declarar empate se tabuleiro cheio tiver um vencedor', () {
+      final board = List<Player>.filled(BoardEngine.totalCells, Player.human);
+
+      expect(BoardEngine.isBoardFull(board), isTrue);
+      expect(BoardEngine.winnerOf(board), Player.human);
+      expect(BoardEngine.isDraw(board), isFalse);
+    });
+
     test('deve detectar empate ao preencher os 42 espaços sem 4 em linha', () {
       final board = BoardEngine.createEmptyBoard();
       int humanCount = 0;
