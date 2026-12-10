@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:connect_four_flutter/app.dart';
 import 'package:connect_four_flutter/controllers/game_controller.dart';
+import 'package:connect_four_flutter/core/theme/nb_colors.dart';
 import 'package:connect_four_flutter/core/theme/nb_theme.dart';
 import 'package:connect_four_flutter/logic/cpu_ai.dart';
 import 'package:connect_four_flutter/models/cpu_difficulty.dart';
@@ -57,6 +59,100 @@ Future<void> _setSurfaceSize(WidgetTester tester, Size size) async {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  group('ConnectFourApp & GamePage core flows', () {
+    testWidgets(
+      'renderiza ConnectFourApp com tema Neobrutalism, sem debug banner e tabuleiro inicial vazio',
+      (WidgetTester tester) async {
+        await _setSurfaceSize(tester, const Size(412, 915));
+        await tester.pumpWidget(const ConnectFourApp());
+        await tester.pumpAndSettle();
+
+        final materialApp = tester.widget<MaterialApp>(
+          find.byType(MaterialApp),
+        );
+        expect(materialApp.title, 'Lig 4');
+        expect(materialApp.debugShowCheckedModeBanner, isFalse);
+        expect(materialApp.theme?.scaffoldBackgroundColor, NbColors.background);
+
+        expect(find.text('Lig 4'), findsOneWidget);
+        expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
+        expect(find.text('Fácil'), findsOneWidget);
+        expect(find.text('Médio'), findsOneWidget);
+        expect(find.text('Difícil'), findsOneWidget);
+        expect(find.text('Nova partida'), findsOneWidget);
+        expect(find.text('Zerar placar'), findsOneWidget);
+
+        final cells = tester.widgetList<DiscCell>(find.byType(DiscCell));
+        expect(cells.length, 42);
+        expect(cells.every((cell) => cell.player == Player.none), isTrue);
+      },
+    );
+
+    testWidgets(
+      'executa lance humano em vermelho, exibe CPU pensando..., recebe resposta azul da CPU e reseta partida',
+      (WidgetTester tester) async {
+        await _setSurfaceSize(tester, const Size(412, 915));
+        await tester.pumpWidget(const ConnectFourApp());
+        await tester.pumpAndSettle();
+
+        // Seleciona dificuldade Fácil para resposta rápida da IA real
+        await tester.tap(find.text('Fácil'));
+        await tester.pumpAndSettle();
+
+        // Toca na coluna 0 -> ficha humana vermelha cai na base (linha 5, índice 5 na coluna 0)
+        await tester.tap(find.byType(DiscCell).at(0));
+        await tester.pump();
+
+        expect(find.text('CPU pensando...'), findsOneWidget);
+
+        final humanBottomCellFinder = find.byType(DiscCell).at(5);
+        final humanCell = tester.widget<DiscCell>(humanBottomCellFinder);
+        expect(humanCell.player, Player.human);
+
+        final humanDiscContainer = tester.widget<Container>(
+          find.descendant(
+            of: humanBottomCellFinder,
+            matching: find.byType(Container),
+          ),
+        );
+        expect(
+          (humanDiscContainer.decoration as BoxDecoration).color,
+          NbColors.humanRed,
+        );
+
+        // Avança o delay da CPU (450ms) e aguarda o Isolate da IA responder
+        await tester.pump(const Duration(milliseconds: 800));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
+        final allCells = tester
+            .widgetList<DiscCell>(find.byType(DiscCell))
+            .toList();
+        expect(
+          allCells.where((cell) => cell.player == Player.human).length,
+          1,
+        );
+        expect(allCells.where((cell) => cell.player == Player.cpu).length, 1);
+
+        // Nova partida limpa o tabuleiro
+        await tester.tap(find.text('Nova partida'));
+        await tester.pumpAndSettle();
+
+        final resetCells = tester.widgetList<DiscCell>(find.byType(DiscCell));
+        expect(resetCells.every((cell) => cell.player == Player.none), isTrue);
+        expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
+
+        // Zerar placar mantém tela funcional e tabuleiro limpo
+        await tester.tap(find.text('Zerar placar'));
+        await tester.pumpAndSettle();
+        expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
+      },
+    );
   });
 
   group('GamePage responsive layout & integration', () {
