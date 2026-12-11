@@ -10,6 +10,7 @@ import 'package:connect_four_flutter/models/cpu_difficulty.dart';
 import 'package:connect_four_flutter/models/game_state.dart';
 import 'package:connect_four_flutter/models/player.dart';
 import 'package:connect_four_flutter/services/game_storage_service.dart';
+import 'package:connect_four_flutter/services/sound_service.dart';
 
 class _ScriptedCpuAi extends CpuAi {
   _ScriptedCpuAi(this.moves);
@@ -42,6 +43,8 @@ class _CompleterCpuAi extends CpuAi {
 class _MemoryGameStorage extends GameStorageService {
   GameSnapshot? snapshot;
   final List<GameSnapshot> savedSnapshots = [];
+  bool soundMuted = false;
+  final List<bool> savedSoundMuted = [];
 
   @override
   Future<void> saveSnapshot(GameSnapshot snapshot) async {
@@ -51,12 +54,65 @@ class _MemoryGameStorage extends GameStorageService {
 
   @override
   Future<GameSnapshot?> loadSnapshot() async => snapshot;
+
+  @override
+  Future<void> saveSoundMuted(bool muted) async {
+    soundMuted = muted;
+    savedSoundMuted.add(muted);
+  }
+
+  @override
+  Future<bool> loadSoundMuted() async => soundMuted;
+}
+
+class _RecordingSoundService implements SoundService {
+  bool _isMuted = false;
+  final List<String> events = [];
+
+  @override
+  bool get isMuted => _isMuted;
+
+  @override
+  void setMuted(bool muted) {
+    _isMuted = muted;
+    events.add('mute:$muted');
+  }
+
+  @override
+  Future<void> warmUp() async => events.add('warm_up');
+
+  @override
+  Future<void> playButtonClick() async => events.add('button_click');
+
+  @override
+  Future<void> playSoundToggle() async => events.add('sound_toggle');
+
+  @override
+  Future<void> playDiscDrop() async => events.add('disc_drop');
+
+  @override
+  Future<void> playWin() async => events.add('win');
+
+  @override
+  Future<void> playLose() async => events.add('lose');
+
+  @override
+  Future<void> playDraw() async => events.add('draw');
+
+  @override
+  Future<void> stopAll() async => events.add('stop_all');
+
+  @override
+  Future<void> dispose() async => events.add('dispose');
 }
 
 void main() {
   group('GameController', () {
     test('inicia com tabuleiro vazio, placar zerado e dificuldade média', () {
-      final controller = GameController(ai: _ScriptedCpuAi([3]));
+      final controller = GameController(
+        ai: _ScriptedCpuAi([3]),
+        sound: NoOpSoundService(),
+      );
       addTearDown(controller.dispose);
 
       expect(controller.board.length, 42);
@@ -78,6 +134,7 @@ void main() {
       final controller = GameController(
         ai: ai,
         cpuMoveDelay: const Duration(milliseconds: 20),
+        sound: NoOpSoundService(),
       );
       addTearDown(controller.dispose);
 
@@ -102,6 +159,7 @@ void main() {
       final controller = GameController(
         ai: ai,
         cpuMoveDelay: const Duration(milliseconds: 25),
+        sound: NoOpSoundService(),
       );
       addTearDown(controller.dispose);
 
@@ -143,6 +201,7 @@ void main() {
       final controller = GameController(
         ai: ai,
         cpuMoveDelay: const Duration(milliseconds: 30),
+        sound: NoOpSoundService(),
       );
       addTearDown(controller.dispose);
 
@@ -165,6 +224,7 @@ void main() {
       final controller = GameController(
         ai: ai,
         cpuMoveDelay: Duration.zero,
+        sound: NoOpSoundService(),
       );
       addTearDown(controller.dispose);
 
@@ -190,6 +250,7 @@ void main() {
       final controller = GameController(
         ai: ai,
         cpuMoveDelay: const Duration(milliseconds: 10),
+        sound: NoOpSoundService(),
       );
       addTearDown(controller.dispose);
 
@@ -232,6 +293,7 @@ void main() {
       final controller = GameController(
         ai: ai,
         cpuMoveDelay: const Duration(milliseconds: 10),
+        sound: NoOpSoundService(),
       );
       addTearDown(controller.dispose);
 
@@ -271,6 +333,7 @@ void main() {
       final controller = GameController(
         ai: ai,
         cpuMoveDelay: Duration.zero,
+        sound: NoOpSoundService(),
       );
       addTearDown(controller.dispose);
 
@@ -288,7 +351,10 @@ void main() {
     });
 
     test('setDifficulty atualiza dificuldade e notifica apenas quando muda', () {
-      final controller = GameController(ai: _ScriptedCpuAi([3]));
+      final controller = GameController(
+        ai: _ScriptedCpuAi([3]),
+        sound: NoOpSoundService(),
+      );
       addTearDown(controller.dispose);
 
       var notifications = 0;
@@ -308,6 +374,7 @@ void main() {
         ai: _ScriptedCpuAi([2]),
         cpuMoveDelay: const Duration(seconds: 1),
         storage: storage,
+        sound: NoOpSoundService(),
       );
       var firstControllerDisposed = false;
       addTearDown(() {
@@ -329,7 +396,12 @@ void main() {
       firstController.dispose();
       firstControllerDisposed = true;
       final resumedAi = _ScriptedCpuAi([2]);
-      final restoredController = GameController(ai: resumedAi, cpuMoveDelay: Duration.zero, storage: storage);
+      final restoredController = GameController(
+        ai: resumedAi,
+        cpuMoveDelay: Duration.zero,
+        storage: storage,
+        sound: NoOpSoundService(),
+      );
       addTearDown(restoredController.dispose);
       await restoredController.initialize();
 
@@ -360,7 +432,10 @@ void main() {
           draws: 1,
           difficulty: CpuDifficulty.hard,
         );
-      final controller = GameController(storage: storage);
+      final controller = GameController(
+        storage: storage,
+        sound: NoOpSoundService(),
+      );
       addTearDown(controller.dispose);
 
       await controller.initialize();
@@ -379,6 +454,7 @@ void main() {
         ai: ai,
         cpuMoveDelay: Duration.zero,
         storage: storage,
+        sound: NoOpSoundService(),
       );
 
       var notifications = 0;
@@ -408,6 +484,134 @@ void main() {
       expect(notifications, 0);
       expect(ai.calls, 0);
     });
+
+    test('dispara sons corretos em jogadas, botões, vitória, derrota e empate', () async {
+      final sound = _RecordingSoundService();
+      final storage = _MemoryGameStorage();
+
+      // Vitória do humano
+      final winController = GameController(
+        ai: _ScriptedCpuAi([6, 6, 6]),
+        cpuMoveDelay: const Duration(milliseconds: 10),
+        storage: storage,
+        sound: sound,
+      );
+      addTearDown(winController.dispose);
+
+      winController.setDifficulty(CpuDifficulty.medium); // não mudou -> sem som
+      expect(sound.events, isEmpty);
+
+      winController.setDifficulty(CpuDifficulty.hard);
+      expect(sound.events, ['button_click']);
+
+      for (var col = 0; col < 3; col++) {
+        winController.playHumanColumn(col);
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+      winController.playHumanColumn(3);
+
+      expect(
+        sound.events.where((e) => e == 'disc_drop').length,
+        7,
+      );
+      expect(sound.events.last, 'win');
+
+      sound.events.clear();
+      winController.newGame();
+      expect(sound.events, ['button_click']);
+
+      sound.events.clear();
+      winController.resetScore();
+      expect(sound.events, ['button_click']);
+
+      // Derrota (vitória da CPU)
+      final loseSound = _RecordingSoundService();
+      final loseController = GameController(
+        ai: _ScriptedCpuAi([6, 6, 6, 6]),
+        cpuMoveDelay: const Duration(milliseconds: 10),
+        storage: storage,
+        sound: loseSound,
+      );
+      addTearDown(loseController.dispose);
+
+      for (final col in [0, 1, 0, 2]) {
+        loseController.playHumanColumn(col);
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+      expect(loseSound.events.last, 'lose');
+
+      // Empate
+      final humanMoves = <int>[];
+      final cpuMoves = <int>[];
+      for (var r = 5; r >= 0; r--) {
+        for (var c = 0; c < 7; c++) {
+          final isHuman = r < 3 ? c.isEven : c.isOdd;
+          if (isHuman) {
+            humanMoves.add(c);
+          } else {
+            cpuMoves.add(c);
+          }
+        }
+      }
+      final drawSound = _RecordingSoundService();
+      final drawController = GameController(
+        ai: _ScriptedCpuAi(cpuMoves),
+        cpuMoveDelay: Duration.zero,
+        storage: storage,
+        sound: drawSound,
+      );
+      addTearDown(drawController.dispose);
+
+      for (final col in humanMoves) {
+        drawController.playHumanColumn(col);
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(drawSound.events.last, 'draw');
+    });
+
+    test('toggleSound alterna mudo, toca som ao religar e persiste preferência', () async {
+      final storage = _MemoryGameStorage();
+      final sound = _RecordingSoundService();
+      final controller = GameController(
+        storage: storage,
+        sound: sound,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.initialize();
+      expect(controller.isSoundEnabled, isTrue);
+      expect(controller.isSoundMuted, isFalse);
+
+      // Desliga som
+      controller.toggleSound();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isSoundEnabled, isFalse);
+      expect(controller.isSoundMuted, isTrue);
+      expect(storage.soundMuted, isTrue);
+      expect(sound.events, ['mute:true']);
+
+      // Liga som novamente -> toca sound_toggle
+      controller.toggleSound();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isSoundEnabled, isTrue);
+      expect(controller.isSoundMuted, isFalse);
+      expect(storage.soundMuted, isFalse);
+      expect(sound.events.last, 'sound_toggle');
+
+      // Restaura estado mutado salvo no storage
+      storage.soundMuted = true;
+      final restoredSound = _RecordingSoundService();
+      final restoredController = GameController(
+        storage: storage,
+        sound: restoredSound,
+      );
+      addTearDown(restoredController.dispose);
+
+      await restoredController.initialize();
+      expect(restoredController.isSoundMuted, isTrue);
+      expect(restoredController.isSoundEnabled, isFalse);
+      expect(restoredSound.isMuted, isTrue);
+    });
   });
 }
 
@@ -421,4 +625,10 @@ class _PendingLoadStorage extends GameStorageService {
 
   @override
   Future<void> saveSnapshot(GameSnapshot snapshot) async {}
+
+  @override
+  Future<bool> loadSoundMuted() async => false;
+
+  @override
+  Future<void> saveSoundMuted(bool muted) async {}
 }

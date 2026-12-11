@@ -52,5 +52,17 @@ void main() {
 
       expect(GameStorageService().loadSnapshot(), throwsFormatException);
     });
+
+    test('returns false by default and persists sound mute preference', () async {
+      final storage = GameStorageService();
+
+      expect(await storage.loadSoundMuted(), isFalse);
+
+      await storage.saveSoundMuted(true);
+      expect(await storage.loadSoundMuted(), isTrue);
+
+      await storage.saveSoundMuted(false);
+      expect(await storage.loadSoundMuted(), isFalse);
+    });
   });
 }

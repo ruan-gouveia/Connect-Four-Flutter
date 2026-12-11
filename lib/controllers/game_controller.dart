@@ -9,6 +9,7 @@ import 'package:connect_four_flutter/models/cpu_difficulty.dart';
 import 'package:connect_four_flutter/models/game_state.dart';
 import 'package:connect_four_flutter/models/player.dart';
 import 'package:connect_four_flutter/services/game_storage_service.dart';
+import 'package:connect_four_flutter/services/sound_service.dart';
 
 /// Controlador central de estado da partida de Lig 4 (humano vs CPU).
 class GameController extends ChangeNotifier with WidgetsBindingObserver {
@@ -16,13 +17,16 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
     CpuAi? ai,
     Duration? cpuMoveDelay,
     GameStorageService? storage,
+    SoundService? sound,
   }) : _ai = ai ?? CpuAi(),
        _cpuMoveDelay = cpuMoveDelay ?? GameConstants.cpuMoveDelay,
-       _storage = storage ?? GameStorageService();
+       _storage = storage ?? GameStorageService(),
+       _sound = sound ?? AudioSoundService();
 
   final CpuAi _ai;
   final Duration _cpuMoveDelay;
   final GameStorageService _storage;
+  final SoundService _sound;
 
   List<Player> _board = BoardEngine.createEmptyBoard();
   bool _isGameOver = false;
@@ -37,6 +41,7 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
   int _cpuWins = 0;
   int _draws = 0;
   CpuDifficulty _difficulty = CpuDifficulty.medium;
+  bool _isSoundMuted = false;
   Timer? _cpuTurnTimer;
   bool _isDisposed = false;
   bool _isInitialized = false;
@@ -57,9 +62,15 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
   int get cpuWins => _cpuWins;
   int get draws => _draws;
   CpuDifficulty get difficulty => _difficulty;
+  bool get isSoundMuted => _isSoundMuted;
+  bool get isSoundEnabled => !_isSoundMuted;
+  bool get isRestoring => _isRestoring;
 
   /// Restaura a partida salva e observa as mudanças de ciclo de vida do app.
   Future<void> initialize() => _initialization ??= _initialize();
+
+  /// Pré-aquece os players e assets de áudio para evitar atraso no primeiro som.
+  Future<void> warmUpAudio() => _sound.warmUp();
 
   Future<void> _initialize() async {
     if (_isInitialized || _isDisposed) return;
@@ -69,9 +80,19 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
 
     try {
       final snapshot = await _storage.loadSnapshot();
+      final savedMuted = await _storage.loadSoundMuted();
       if (_isDisposed) return;
+      var changed = false;
       if (snapshot != null) {
         _restoreSnapshot(snapshot);
+        changed = true;
+      }
+      if (_isSoundMuted != savedMuted) {
+        _isSoundMuted = savedMuted;
+        _sound.setMuted(_isSoundMuted);
+        changed = true;
+      }
+      if (changed) {
         notifyListeners();
       }
     } catch (error, stackTrace) {
@@ -165,10 +186,35 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Alterna entre som ligado e desligado, persistindo a preferência do usuário.
+  void toggleSound() {
+    _isSoundMuted = !_isSoundMuted;
+    _sound.setMuted(_isSoundMuted);
+    if (!_isSoundMuted) {
+      unawaited(_sound.playSoundToggle());
+    }
+    notifyListeners();
+    if (_isInitialized && !_isDisposed) {
+      _saveQueue = _saveQueue
+          .then((_) => _storage.saveSoundMuted(_isSoundMuted))
+          .catchError((Object error, StackTrace stackTrace) {
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stackTrace,
+                library: 'game controller persistence',
+                context: ErrorDescription('while saving sound preference'),
+              ),
+            );
+          });
+    }
+  }
+
   /// Altera a dificuldade da CPU e notifica ouvintes apenas quando há mudança.
   void setDifficulty(CpuDifficulty newDifficulty) {
     if (_difficulty == newDifficulty) return;
     _difficulty = newDifficulty;
+    unawaited(_sound.playButtonClick());
     _notifyAndPersist();
   }
 
@@ -238,6 +284,7 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
     _board[idx] = player;
     _lastMoveIndex = idx;
     _moves++;
+    unawaited(_sound.playDiscDrop());
 
     final line = BoardEngine.winningLine(_board);
     if (line != null) {
@@ -246,17 +293,26 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
       _winCells = Set<int>.unmodifiable(line);
       if (player == Player.human) {
         _humanWins++;
+        unawaited(_sound.playWin());
       } else {
         _cpuWins++;
+        unawaited(_sound.playLose());
       }
     } else if (_moves == GameConstants.totalCells) {
       _isGameOver = true;
       _draws++;
+      unawaited(_sound.playDraw());
     }
   }
 
+  /// Reproduz o som de clique para interações auxiliares de UI (ex.: fechar modal).
+  void playUiClick() => unawaited(_sound.playButtonClick());
+
   /// Inicia uma nova partida preservando o placar acumulado (humano sempre inicia).
-  void newGame() {
+  void newGame({bool playClickSound = true}) {
+    if (playClickSound) {
+      unawaited(_sound.playButtonClick());
+    }
     _cpuTurnTimer?.cancel();
     _cpuTurnTimer = null;
     _cpuTurnId++;
@@ -272,10 +328,11 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Reinicia o tabuleiro e zera vitórias e empates do placar.
   void resetScore() {
+    unawaited(_sound.playButtonClick());
     _humanWins = 0;
     _cpuWins = 0;
     _draws = 0;
-    newGame();
+    newGame(playClickSound: false);
   }
 
   @override
@@ -284,6 +341,7 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
     _cpuTurnTimer?.cancel();
     _cpuTurnTimer = null;
     if (_isInitialized) WidgetsBinding.instance.removeObserver(this);
+    unawaited(_sound.dispose());
     super.dispose();
   }
 }
