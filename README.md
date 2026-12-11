@@ -181,5 +181,5 @@ O desenvolvimento foi gerenciado por meio de issues detalhadas, branches dedicad
 | Integrante | GitHub |
 | :--- | :--- |
 | **Ruan Gouveia** | [@ruan-gouveia](https://github.com/ruan-gouveia) |
-| **Arthur** | [@4rthurhr](https://github.com/4rthurhr) |
+| **Arthur Henrique** | [@4rthurhr](https://github.com/4rthurhr) |
 | **Mateus Miranda** | [@Mateus23-silva](https://github.com/Mateus23-silva) |
