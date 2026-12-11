@@ -20,6 +20,8 @@ import 'package:connect_four_flutter/ui/widgets/difficulty_selector.dart';
 import 'package:connect_four_flutter/ui/widgets/disc_cell.dart';
 import 'package:connect_four_flutter/ui/widgets/game_over_modal.dart';
 import 'package:connect_four_flutter/ui/widgets/header_title.dart';
+import 'package:connect_four_flutter/ui/widgets/how_to_play_button.dart';
+import 'package:connect_four_flutter/ui/widgets/how_to_play_modal.dart';
 import 'package:connect_four_flutter/ui/widgets/scoreboard_row.dart';
 import 'package:connect_four_flutter/ui/widgets/sound_toggle_button.dart';
 import 'package:connect_four_flutter/ui/widgets/status_banner.dart';
@@ -58,6 +60,25 @@ class _MemoryStorage extends GameStorageService {
   @override
   Future<void> saveSoundMuted(bool muted) async {
     soundMuted = muted;
+  }
+}
+
+class _CountingSoundService extends NoOpSoundService {
+  int buttonClicks = 0;
+  int toggleSounds = 0;
+
+  @override
+  Future<void> playButtonClick() async {
+    if (!isMuted) {
+      buttonClicks++;
+    }
+  }
+
+  @override
+  Future<void> playSoundToggle() async {
+    if (!isMuted) {
+      toggleSounds++;
+    }
   }
 }
 
@@ -217,6 +238,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(HeaderTitle), findsOneWidget);
+        expect(find.byType(HowToPlayButton), findsOneWidget);
         expect(find.byType(SoundToggleButton), findsOneWidget);
         expect(find.text('ON'), findsOneWidget);
         expect(find.byType(ScoreboardRow), findsOneWidget);
@@ -391,6 +413,79 @@ void main() {
     );
 
     testWidgets(
+      'supports keys 1-7 to play columns, blocks keys 1-7 while HowToPlayModal is open and respects sound mute',
+      (WidgetTester tester) async {
+        await _setSurfaceSize(tester, const Size(412, 915));
+
+        final sound = _CountingSoundService();
+        final controller = GameController(
+          ai: _ScriptedCpuAi([6]),
+          cpuMoveDelay: const Duration(milliseconds: 20),
+          storage: _MemoryStorage(),
+          sound: sound,
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NbTheme.light,
+            home: GamePage(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Abre o modal "Como jogar?" com som ligado -> toca o mesmo áudio do botão de som
+        await tester.tap(find.byType(HowToPlayButton));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(HowToPlayModal), findsOneWidget);
+        expect(sound.toggleSounds, 1);
+
+        // Enquanto o modal está aberto, teclas 1 a 7 NÃO jogam
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+        await tester.pump();
+        expect(controller.moves, 0);
+
+        // Fecha com "Entendi!" -> toca clique
+        await tester.tap(find.text('Entendi!'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+        expect(find.byType(HowToPlayModal), findsNothing);
+        expect(sound.buttonClicks, 1);
+
+        // Com o modal fechado, tecla 4 joga na coluna 3 (índice base 3)
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+        await tester.pump();
+        expect(controller.moves, 1);
+        expect(controller.board[5 * 7 + 3], Player.human);
+
+        await tester.pump(const Duration(milliseconds: 40));
+        await tester.pumpAndSettle();
+        expect(controller.moves, 2);
+
+        // Desliga o som -> clicar em "?" respeita o mudo (não incrementa toggleSounds)
+        await tester.tap(find.byType(SoundToggleButton));
+        await tester.pumpAndSettle();
+        expect(controller.isSoundMuted, isTrue);
+
+        final togglesBeforeMuteOpen = sound.toggleSounds;
+        await tester.tap(find.byType(HowToPlayButton));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(HowToPlayModal), findsOneWidget);
+        expect(sound.toggleSounds, togglesBeforeMuteOpen);
+
+        // Fecha com Esc
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+        expect(find.byType(HowToPlayModal), findsNothing);
+      },
+    );
+
+    testWidgets(
       'uses vertical portrait layout on tall screens and two-column landscape layout on short wide screens',
       (WidgetTester tester) async {
         final controller = GameController(
@@ -468,6 +563,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.byType(HeaderTitle), findsOneWidget);
+        expect(find.byType(HowToPlayButton), findsOneWidget);
         expect(find.byType(SoundToggleButton), findsOneWidget);
         expect(find.byType(ScoreboardRow), findsOneWidget);
         expect(find.byType(DifficultySelector), findsOneWidget);

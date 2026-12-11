@@ -308,6 +308,9 @@ class GameController extends ChangeNotifier with WidgetsBindingObserver {
   /// Reproduz o som de clique para interações auxiliares de UI (ex.: fechar modal).
   void playUiClick() => unawaited(_sound.playButtonClick());
 
+  /// Reproduz o som de chaveamento (mesmo áudio do botão de som), respeitando o mudo.
+  void playToggleSound() => unawaited(_sound.playSoundToggle());
+
   /// Inicia uma nova partida preservando o placar acumulado (humano sempre inicia).
   void newGame({bool playClickSound = true}) {
     if (playClickSound) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:connect_four_flutter/controllers/game_controller.dart';
 import 'package:connect_four_flutter/models/player.dart';
@@ -9,6 +10,8 @@ import 'package:connect_four_flutter/ui/widgets/board_grid.dart';
 import 'package:connect_four_flutter/ui/widgets/difficulty_selector.dart';
 import 'package:connect_four_flutter/ui/widgets/game_over_modal.dart';
 import 'package:connect_four_flutter/ui/widgets/header_title.dart';
+import 'package:connect_four_flutter/ui/widgets/how_to_play_button.dart';
+import 'package:connect_four_flutter/ui/widgets/how_to_play_modal.dart';
 import 'package:connect_four_flutter/ui/widgets/scoreboard_row.dart';
 import 'package:connect_four_flutter/ui/widgets/sound_toggle_button.dart';
 import 'package:connect_four_flutter/ui/widgets/status_banner.dart';
@@ -58,11 +61,13 @@ class _GamePageState extends State<GamePage>
       duration: widget.confettiDuration,
     )..addStatusListener(_onConfettiStatusChanged);
     _controller.addListener(_onControllerChanged);
+    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     unawaited(_controller.initialize());
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     _modalTimer?.cancel();
     _modalTimer = null;
     _removeConfettiOverlay();
@@ -180,6 +185,55 @@ class _GamePageState extends State<GamePage>
       case null:
         break;
     }
+  }
+
+  Future<void> _openHowToPlayModal() async {
+    if (!mounted || _isModalOpen) return;
+    _controller.playToggleSound();
+    _isModalOpen = true;
+    final closedByButton = await showHowToPlayModal(context: context);
+    _isModalOpen = false;
+    if (!mounted) return;
+    if (closedByButton == true) {
+      _controller.playUiClick();
+    }
+  }
+
+  bool _handleKeyEvent(KeyEvent event) {
+    if (!mounted || _isModalOpen || event is! KeyDownEvent) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+
+    final col = _columnFromKey(event.logicalKey);
+    if (col == null) return false;
+
+    _controller.playHumanColumn(col);
+    return true;
+  }
+
+  int? _columnFromKey(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.digit1 || key == LogicalKeyboardKey.numpad1) {
+      return 0;
+    }
+    if (key == LogicalKeyboardKey.digit2 || key == LogicalKeyboardKey.numpad2) {
+      return 1;
+    }
+    if (key == LogicalKeyboardKey.digit3 || key == LogicalKeyboardKey.numpad3) {
+      return 2;
+    }
+    if (key == LogicalKeyboardKey.digit4 || key == LogicalKeyboardKey.numpad4) {
+      return 3;
+    }
+    if (key == LogicalKeyboardKey.digit5 || key == LogicalKeyboardKey.numpad5) {
+      return 4;
+    }
+    if (key == LogicalKeyboardKey.digit6 || key == LogicalKeyboardKey.numpad6) {
+      return 5;
+    }
+    if (key == LogicalKeyboardKey.digit7 || key == LogicalKeyboardKey.numpad7) {
+      return 6;
+    }
+    return null;
   }
 
   @override
@@ -317,33 +371,27 @@ class _GamePageState extends State<GamePage>
   }
 
   Widget _buildHeaderRow({bool compact = false}) {
+    final buttonSize = compact ? 42.0 : 48.0;
+    final helpButton = HowToPlayButton(
+      onTap: _openHowToPlayModal,
+      size: buttonSize,
+    );
     final soundButton = SoundToggleButton(
       isSoundEnabled: _controller.isSoundEnabled,
       onToggle: _controller.toggleSound,
-      size: compact ? 42 : 48,
+      size: buttonSize,
     );
-
-    if (compact) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Flexible(
-            child: FittedBox(fit: BoxFit.scaleDown, child: HeaderTitle()),
-          ),
-          const SizedBox(width: 10),
-          soundButton,
-        ],
-      );
-    }
 
     return Row(
       children: [
-        const SizedBox(width: 56),
+        helpButton,
+        const SizedBox(width: 6),
         const Expanded(
           child: Center(
             child: FittedBox(fit: BoxFit.scaleDown, child: HeaderTitle()),
           ),
         ),
+        const SizedBox(width: 6),
         soundButton,
       ],
     );
