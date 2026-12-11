@@ -3,43 +3,183 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:connect_four_flutter/controllers/game_controller.dart';
+import 'package:connect_four_flutter/models/player.dart';
 import 'package:connect_four_flutter/ui/widgets/action_buttons_row.dart';
 import 'package:connect_four_flutter/ui/widgets/board_grid.dart';
 import 'package:connect_four_flutter/ui/widgets/difficulty_selector.dart';
+import 'package:connect_four_flutter/ui/widgets/game_over_modal.dart';
 import 'package:connect_four_flutter/ui/widgets/header_title.dart';
 import 'package:connect_four_flutter/ui/widgets/scoreboard_row.dart';
+import 'package:connect_four_flutter/ui/widgets/sound_toggle_button.dart';
 import 'package:connect_four_flutter/ui/widgets/status_banner.dart';
+import 'package:connect_four_flutter/ui/widgets/victory_confetti_overlay.dart';
 
 /// Tela principal do Lig 4 com layout adaptativo para retrato, paisagem e desktop/web.
 class GamePage extends StatefulWidget {
-  const GamePage({super.key, this.controller});
+  const GamePage({
+    super.key,
+    this.controller,
+    this.gameOverModalDelay = const Duration(milliseconds: 1500),
+    this.confettiDuration = const Duration(seconds: 5),
+  });
 
   final GameController? controller;
+  final Duration gameOverModalDelay;
+  final Duration confettiDuration;
 
   @override
   State<GamePage> createState() => _GamePageState();
 }
 
-class _GamePageState extends State<GamePage> {
+class _GamePageState extends State<GamePage>
+    with SingleTickerProviderStateMixin {
   static const double _portraitMaxWidth = 760;
   static const double _landscapeMaxWidth = 1120;
   static const double _minFullHeightPortrait = 600;
 
   late final GameController _controller;
   late final bool _ownsController;
+  late final AnimationController _confettiController;
+
+  bool _wasGameOver = false;
+  bool _isModalOpen = false;
+  Timer? _modalTimer;
+  List<ConfettiParticle> _confettiParticles = const [];
+  OverlayEntry? _confettiOverlayEntry;
 
   @override
   void initState() {
     super.initState();
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? GameController();
+    _wasGameOver = _controller.isGameOver;
+    _confettiController = AnimationController(
+      vsync: this,
+      duration: widget.confettiDuration,
+    )..addStatusListener(_onConfettiStatusChanged);
+    _controller.addListener(_onControllerChanged);
     unawaited(_controller.initialize());
   }
 
   @override
   void dispose() {
+    _modalTimer?.cancel();
+    _modalTimer = null;
+    _removeConfettiOverlay();
+    _confettiController.removeStatusListener(_onConfettiStatusChanged);
+    _confettiController.dispose();
+    _controller.removeListener(_onControllerChanged);
     if (_ownsController) _controller.dispose();
     super.dispose();
+  }
+
+  void _onConfettiStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      _removeConfettiOverlay();
+    }
+  }
+
+  void _onControllerChanged() {
+    final isGameOver = _controller.isGameOver;
+    if (!_wasGameOver && isGameOver) {
+      _wasGameOver = true;
+      if (!_controller.isRestoring) {
+        if (_controller.winner == Player.human) {
+          _startVictoryConfetti();
+        }
+        _scheduleGameOverModal();
+      }
+    } else if (_wasGameOver && !isGameOver) {
+      _wasGameOver = false;
+      _modalTimer?.cancel();
+      _modalTimer = null;
+      _stopVictoryConfetti();
+    }
+  }
+
+  void _startVictoryConfetti() {
+    if (!mounted) return;
+    _confettiParticles = generateVictoryConfettiParticles();
+    _removeConfettiOverlay();
+
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+
+    final entry = OverlayEntry(
+      builder: (_) => VictoryConfettiOverlay(
+        animation: _confettiController,
+        duration: widget.confettiDuration,
+        particles: _confettiParticles,
+      ),
+    );
+    _confettiOverlayEntry = entry;
+    overlay.insert(entry);
+    _confettiController.forward(from: 0);
+  }
+
+  void _bringConfettiToFront() {
+    final entry = _confettiOverlayEntry;
+    if (!mounted || entry == null || !_confettiController.isAnimating) return;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+    if (entry.mounted) {
+      entry.remove();
+    }
+    overlay.insert(entry);
+  }
+
+  void _stopVictoryConfetti() {
+    _confettiController.stop();
+    _confettiController.reset();
+    _removeConfettiOverlay();
+  }
+
+  void _removeConfettiOverlay() {
+    final entry = _confettiOverlayEntry;
+    _confettiOverlayEntry = null;
+    if (entry != null && entry.mounted) {
+      entry.remove();
+    }
+  }
+
+  void _scheduleGameOverModal() {
+    _modalTimer?.cancel();
+    _modalTimer = Timer(widget.gameOverModalDelay, () {
+      if (!mounted || !_controller.isGameOver || _isModalOpen) return;
+      unawaited(_openGameOverModal());
+    });
+  }
+
+  Future<void> _openGameOverModal() async {
+    _isModalOpen = true;
+    final modalFuture = showGameOverModal(
+      context: context,
+      winner: _controller.winner,
+      moves: _controller.moves,
+      humanWins: _controller.humanWins,
+      draws: _controller.draws,
+      cpuWins: _controller.cpuWins,
+    );
+
+    // Mantém o confete voando acima do backdrop e do modal enquanto durar os 5s.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _bringConfettiToFront();
+    });
+
+    final action = await modalFuture;
+    _isModalOpen = false;
+    if (!mounted) return;
+
+    switch (action) {
+      case GameOverModalAction.playAgain:
+        _stopVictoryConfetti();
+        _controller.newGame();
+      case GameOverModalAction.viewBoard:
+        _controller.playUiClick();
+      case null:
+        break;
+    }
   }
 
   @override
@@ -81,7 +221,7 @@ class _GamePageState extends State<GamePage> {
             padding: const EdgeInsets.fromLTRB(16, 14, 22, 20),
             child: Column(
               children: [
-                const HeaderTitle(),
+                _buildHeaderRow(),
                 const SizedBox(height: 14),
                 _buildScoreboard(),
                 const SizedBox(height: 12),
@@ -107,7 +247,7 @@ class _GamePageState extends State<GamePage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const HeaderTitle(),
+              _buildHeaderRow(),
               const SizedBox(height: 14),
               _buildScoreboard(),
               const SizedBox(height: 12),
@@ -147,7 +287,7 @@ class _GamePageState extends State<GamePage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const HeaderTitle(),
+                      _buildHeaderRow(compact: sidePanelWidth < 300),
                       const SizedBox(height: 12),
                       _buildScoreboard(),
                       const SizedBox(height: 10),
@@ -173,6 +313,39 @@ class _GamePageState extends State<GamePage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildHeaderRow({bool compact = false}) {
+    final soundButton = SoundToggleButton(
+      isSoundEnabled: _controller.isSoundEnabled,
+      onToggle: _controller.toggleSound,
+      size: compact ? 42 : 48,
+    );
+
+    if (compact) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Flexible(
+            child: FittedBox(fit: BoxFit.scaleDown, child: HeaderTitle()),
+          ),
+          const SizedBox(width: 10),
+          soundButton,
+        ],
+      );
+    }
+
+    return Row(
+      children: [
+        const SizedBox(width: 56),
+        const Expanded(
+          child: Center(
+            child: FittedBox(fit: BoxFit.scaleDown, child: HeaderTitle()),
+          ),
+        ),
+        soundButton,
+      ],
     );
   }
 

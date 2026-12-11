@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,14 +12,18 @@ import 'package:connect_four_flutter/models/cpu_difficulty.dart';
 import 'package:connect_four_flutter/models/game_state.dart';
 import 'package:connect_four_flutter/models/player.dart';
 import 'package:connect_four_flutter/services/game_storage_service.dart';
+import 'package:connect_four_flutter/services/sound_service.dart';
 import 'package:connect_four_flutter/ui/pages/game_page.dart';
 import 'package:connect_four_flutter/ui/widgets/action_buttons_row.dart';
 import 'package:connect_four_flutter/ui/widgets/board_grid.dart';
 import 'package:connect_four_flutter/ui/widgets/difficulty_selector.dart';
 import 'package:connect_four_flutter/ui/widgets/disc_cell.dart';
+import 'package:connect_four_flutter/ui/widgets/game_over_modal.dart';
 import 'package:connect_four_flutter/ui/widgets/header_title.dart';
 import 'package:connect_four_flutter/ui/widgets/scoreboard_row.dart';
+import 'package:connect_four_flutter/ui/widgets/sound_toggle_button.dart';
 import 'package:connect_four_flutter/ui/widgets/status_banner.dart';
+import 'package:connect_four_flutter/ui/widgets/victory_confetti_overlay.dart';
 
 class _ScriptedCpuAi extends CpuAi {
   _ScriptedCpuAi(this.moves);
@@ -37,6 +42,7 @@ class _ScriptedCpuAi extends CpuAi {
 
 class _MemoryStorage extends GameStorageService {
   GameSnapshot? snapshot;
+  bool soundMuted = false;
 
   @override
   Future<GameSnapshot?> loadSnapshot() async => snapshot;
@@ -44,6 +50,14 @@ class _MemoryStorage extends GameStorageService {
   @override
   Future<void> saveSnapshot(GameSnapshot snapshot) async {
     this.snapshot = snapshot;
+  }
+
+  @override
+  Future<bool> loadSoundMuted() async => soundMuted;
+
+  @override
+  Future<void> saveSoundMuted(bool muted) async {
+    soundMuted = muted;
   }
 }
 
@@ -56,9 +70,34 @@ Future<void> _setSurfaceSize(WidgetTester tester, Size size) async {
   });
 }
 
+const _audioChannels = <String>[
+  'xyz.luan/audioplayers.global',
+  'xyz.luan/audioplayers.global/events',
+  'xyz.luan/audioplayers',
+  'xyz.luan/audioplayers/events/lig4_ui',
+  'xyz.luan/audioplayers/events/lig4_disc',
+  'xyz.luan/audioplayers/events/lig4_outcome',
+];
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final channel in _audioChannels) {
+      messenger.setMockMethodCallHandler(
+        MethodChannel(channel),
+        (_) async => null,
+      );
+    }
+  });
+
+  tearDown(() {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final channel in _audioChannels) {
+      messenger.setMockMethodCallHandler(MethodChannel(channel), null);
+    }
   });
 
   group('ConnectFourApp & GamePage core flows', () {
@@ -72,11 +111,11 @@ void main() {
         final materialApp = tester.widget<MaterialApp>(
           find.byType(MaterialApp),
         );
-        expect(materialApp.title, 'Lig 4');
+        expect(materialApp.title, 'Connect 4');
         expect(materialApp.debugShowCheckedModeBanner, isFalse);
         expect(materialApp.theme?.scaffoldBackgroundColor, NbColors.background);
 
-        expect(find.text('Lig 4'), findsOneWidget);
+        expect(find.text('Connect 4'), findsOneWidget);
         expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
         expect(find.text('Fácil'), findsOneWidget);
         expect(find.text('Médio'), findsOneWidget);
@@ -165,6 +204,7 @@ void main() {
           ai: _ScriptedCpuAi([6, 6, 6]),
           cpuMoveDelay: const Duration(milliseconds: 20),
           storage: _MemoryStorage(),
+          sound: NoOpSoundService(),
         );
         addTearDown(controller.dispose);
 
@@ -177,12 +217,25 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(HeaderTitle), findsOneWidget);
+        expect(find.byType(SoundToggleButton), findsOneWidget);
+        expect(find.text('ON'), findsOneWidget);
         expect(find.byType(ScoreboardRow), findsOneWidget);
         expect(find.byType(DifficultySelector), findsOneWidget);
         expect(find.byType(StatusBanner), findsOneWidget);
         expect(find.byType(BoardGrid), findsOneWidget);
         expect(find.byType(ActionButtonsRow), findsOneWidget);
         expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
+
+        // Alterna botão de som ON -> OFF -> ON
+        await tester.tap(find.byType(SoundToggleButton));
+        await tester.pumpAndSettle();
+        expect(controller.isSoundMuted, isTrue);
+        expect(find.text('OFF'), findsOneWidget);
+
+        await tester.tap(find.byType(SoundToggleButton));
+        await tester.pumpAndSettle();
+        expect(controller.isSoundMuted, isFalse);
+        expect(find.text('ON'), findsOneWidget);
 
         // Altera dificuldade
         await tester.tap(find.text('Difícil'));
@@ -200,18 +253,39 @@ void main() {
         }
 
         await tester.tap(find.byType(DiscCell).at(3 * 6));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
 
         expect(controller.isGameOver, isTrue);
         expect(controller.winner, Player.human);
         expect(controller.humanWins, 1);
         expect(find.text('Você venceu!'), findsOneWidget);
+        // Antes de 1,5s: modal ainda fechado e confete de vitória ativo
+        expect(find.byType(GameOverModal), findsNothing);
+        expect(find.byType(VictoryConfettiOverlay), findsOneWidget);
 
-        // Nova partida preserva placar
+        // Após completar o atraso de 1,5s: modal abre com o resumo da vitória
+        await tester.pump(const Duration(milliseconds: 1100));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(GameOverModal), findsOneWidget);
+        expect(
+          find.text('Quatro em linha em 7 jogadas. Mandou bem!'),
+          findsOneWidget,
+        );
+
+        // Tocar em "Ver tabuleiro" fecha o modal para visualizar a linha vencedora
+        await tester.tap(find.text('Ver tabuleiro'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+        expect(find.byType(GameOverModal), findsNothing);
+
+        // Nova partida preserva placar e limpa o confete
         await tester.tap(find.text('Nova partida'));
         await tester.pumpAndSettle();
         expect(controller.moves, 0);
         expect(controller.humanWins, 1);
+        expect(find.byType(VictoryConfettiOverlay), findsNothing);
         expect(find.text('Sua vez: toque numa coluna'), findsOneWidget);
 
         // Zerar placar limpa vitórias
@@ -222,9 +296,107 @@ void main() {
     );
 
     testWidgets(
+      'opens CPU victory modal after 1.5s without confetti and supports Jogar de novo',
+      (WidgetTester tester) async {
+        await _setSurfaceSize(tester, const Size(412, 915));
+
+        final controller = GameController(
+          ai: _ScriptedCpuAi([6, 6, 6, 6]),
+          cpuMoveDelay: const Duration(milliseconds: 20),
+          storage: _MemoryStorage(),
+          sound: NoOpSoundService(),
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NbTheme.light,
+            home: GamePage(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        for (final col in [0, 1, 0, 2]) {
+          await tester.tap(find.byType(DiscCell).at(col * 6));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+
+        expect(controller.isGameOver, isTrue);
+        expect(controller.winner, Player.cpu);
+        expect(find.byType(VictoryConfettiOverlay), findsNothing);
+        expect(find.byType(GameOverModal), findsNothing);
+
+        await tester.pump(const Duration(milliseconds: 1500));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GameOverModal), findsOneWidget);
+        expect(
+          find.text('Quase! Tente outra estratégia na próxima.'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('Jogar de novo'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GameOverModal), findsNothing);
+        expect(controller.isGameOver, isFalse);
+        expect(controller.cpuWins, 1);
+        expect(controller.moves, 0);
+      },
+    );
+
+    testWidgets(
+      'cancels pending game-over modal and confetti if Nova partida is tapped within 1.5s',
+      (WidgetTester tester) async {
+        await _setSurfaceSize(tester, const Size(412, 915));
+
+        final controller = GameController(
+          ai: _ScriptedCpuAi([6, 6, 6]),
+          cpuMoveDelay: const Duration(milliseconds: 20),
+          storage: _MemoryStorage(),
+          sound: NoOpSoundService(),
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NbTheme.light,
+            home: GamePage(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        for (var col = 0; col < 3; col++) {
+          await tester.tap(find.byType(DiscCell).at(col * 6));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byType(DiscCell).at(3 * 6));
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(find.byType(VictoryConfettiOverlay), findsOneWidget);
+        expect(find.byType(GameOverModal), findsNothing);
+
+        await tester.tap(find.text('Nova partida'));
+        await tester.pump(const Duration(milliseconds: 2000));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GameOverModal), findsNothing);
+        expect(find.byType(VictoryConfettiOverlay), findsNothing);
+        expect(controller.isGameOver, isFalse);
+      },
+    );
+
+    testWidgets(
       'uses vertical portrait layout on tall screens and two-column landscape layout on short wide screens',
       (WidgetTester tester) async {
-        final controller = GameController(storage: _MemoryStorage());
+        final controller = GameController(
+          storage: _MemoryStorage(),
+          sound: NoOpSoundService(),
+        );
         addTearDown(controller.dispose);
 
         // Retrato (celular)
@@ -280,7 +452,10 @@ void main() {
         WidgetTester tester,
       ) async {
         await _setSurfaceSize(tester, entry.size);
-        final controller = GameController(storage: _MemoryStorage());
+        final controller = GameController(
+          storage: _MemoryStorage(),
+          sound: NoOpSoundService(),
+        );
         addTearDown(controller.dispose);
 
         await tester.pumpWidget(
@@ -293,6 +468,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.byType(HeaderTitle), findsOneWidget);
+        expect(find.byType(SoundToggleButton), findsOneWidget);
         expect(find.byType(ScoreboardRow), findsOneWidget);
         expect(find.byType(DifficultySelector), findsOneWidget);
         expect(find.byType(StatusBanner), findsOneWidget);
