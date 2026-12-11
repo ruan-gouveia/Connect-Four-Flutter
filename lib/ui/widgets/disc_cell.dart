@@ -4,7 +4,7 @@ import 'package:connect_four_flutter/core/constants/game_constants.dart';
 import 'package:connect_four_flutter/core/theme/nb_colors.dart';
 import 'package:connect_four_flutter/models/player.dart';
 
-/// Célula do tabuleiro 7x6 responsável por renderizar a ficha e a queda animada.
+/// Célula do tabuleiro 7x6 responsável por renderizar a ficha, prévia e queda animada.
 class DiscCell extends StatelessWidget {
   const DiscCell({
     super.key,
@@ -14,7 +14,11 @@ class DiscCell extends StatelessWidget {
     required this.isWinningCell,
     required this.animateDrop,
     required this.moveKey,
+    this.isPreview = false,
   });
+
+  /// Cor da ficha fantasma (prévia de queda): vermelho suave e levemente apagado.
+  static const Color previewColor = Color(0xFFFF9B8E);
 
   final int row;
   final double cellSize;
@@ -22,13 +26,14 @@ class DiscCell extends StatelessWidget {
   final bool isWinningCell;
   final bool animateDrop;
   final int moveKey;
+  final bool isPreview;
 
   @override
   Widget build(BuildContext context) {
     final fill = switch (player) {
       Player.human => NbColors.humanRed,
       Player.cpu => NbColors.cpuBlue,
-      Player.none => NbColors.white,
+      Player.none => isPreview ? previewColor : NbColors.white,
     };
 
     final disc = Container(

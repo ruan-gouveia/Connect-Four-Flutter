@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -188,6 +190,176 @@ void main() {
         }
 
         await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'highlights hovered column and shows ghost preview disc on mouse hover, clearing on exit or full column',
+      (WidgetTester tester) async {
+        final board = BoardEngine.createEmptyBoard();
+        // Coloca 1 ficha na base da coluna 2 -> prévia deve aparecer na linha 4
+        board[BoardEngine.indexOf(5, 2)] = Player.cpu;
+        // Enche completamente a coluna 0 -> não deve mostrar destaque nem prévia
+        for (var r = 0; r < GameConstants.rows; r++) {
+          board[BoardEngine.indexOf(r, 0)] = r.isEven ? Player.human : Player.cpu;
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 350,
+                  child: BoardGrid(
+                    board: board,
+                    winCells: const {},
+                    lastMoveIndex: -1,
+                    movesCount: 7,
+                    onColumnTap: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+
+        // Passa mouse na coluna 2 -> prévia aparece exatamente na linha 4 da coluna 2
+        final col2TopCenter = tester.getCenter(find.byType(DiscCell).at(2 * 6));
+        await mouse.moveTo(col2TopCenter);
+        await tester.pumpAndSettle();
+
+        final col2PreviewCell = tester.widget<DiscCell>(
+          find.byType(DiscCell).at(2 * 6 + 4),
+        );
+        expect(col2PreviewCell.isPreview, isTrue);
+
+        final previewContainer = tester.widget<Container>(
+          find.descendant(
+            of: find.byType(DiscCell).at(2 * 6 + 4),
+            matching: find.byType(Container),
+          ),
+        );
+        expect(
+          (previewContainer.decoration! as BoxDecoration).color,
+          DiscCell.previewColor,
+        );
+
+        // Move mouse para coluna cheia (coluna 0) -> sem prévia
+        final col0Center = tester.getCenter(find.byType(DiscCell).at(0));
+        await mouse.moveTo(col0Center);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widgetList<DiscCell>(find.byType(DiscCell))
+              .where((c) => c.isPreview),
+          isEmpty,
+        );
+
+        // Move para coluna 4 vazia -> prévia aparece na linha 5 da coluna 4
+        final col4Center = tester.getCenter(find.byType(DiscCell).at(4 * 6));
+        await mouse.moveTo(col4Center);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DiscCell>(find.byType(DiscCell).at(4 * 6 + 5)).isPreview,
+          isTrue,
+        );
+
+        // Sai do tabuleiro -> limpa prévia
+        await mouse.moveTo(const Offset(2, 2));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widgetList<DiscCell>(find.byType(DiscCell))
+              .where((c) => c.isPreview),
+          isEmpty,
+        );
+      },
+    );
+
+    testWidgets(
+      'follows finger press-and-slide across columns on touch, drops on release and cancels if slid outside',
+      (WidgetTester tester) async {
+        final tappedColumns = <int>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 350,
+                  child: BoardGrid(
+                    board: BoardEngine.createEmptyBoard(),
+                    winCells: const {},
+                    lastMoveIndex: -1,
+                    movesCount: 0,
+                    onColumnTap: tappedColumns.add,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Pressiona dedo na coluna 1 -> prévia aparece na base da coluna 1
+        final col1Pos = tester.getCenter(find.byType(DiscCell).at(1 * 6 + 2));
+        final col5Pos = tester.getCenter(find.byType(DiscCell).at(5 * 6 + 2));
+
+        final touch = await tester.startGesture(col1Pos);
+        await tester.pump();
+        expect(
+          tester.widget<DiscCell>(find.byType(DiscCell).at(1 * 6 + 5)).isPreview,
+          isTrue,
+        );
+        expect(tappedColumns, isEmpty);
+
+        // Desliza o dedo para a coluna 5 -> prévia acompanha para a coluna 5
+        await touch.moveTo(col5Pos);
+        await tester.pump();
+        expect(
+          tester.widget<DiscCell>(find.byType(DiscCell).at(1 * 6 + 5)).isPreview,
+          isFalse,
+        );
+        expect(
+          tester.widget<DiscCell>(find.byType(DiscCell).at(5 * 6 + 5)).isPreview,
+          isTrue,
+        );
+
+        // Solta na coluna 5 -> joga na coluna 5 e limpa a prévia
+        await touch.up();
+        await tester.pump();
+        expect(tappedColumns, [5]);
+        expect(
+          tester
+              .widgetList<DiscCell>(find.byType(DiscCell))
+              .where((c) => c.isPreview),
+          isEmpty,
+        );
+
+        // Pressiona na coluna 2, desliza para fora do tabuleiro e solta -> cancela jogada
+        final col2Pos = tester.getCenter(find.byType(DiscCell).at(2 * 6 + 2));
+        final cancelTouch = await tester.startGesture(col2Pos);
+        await tester.pump();
+        expect(
+          tester.widget<DiscCell>(find.byType(DiscCell).at(2 * 6 + 5)).isPreview,
+          isTrue,
+        );
+
+        await cancelTouch.moveTo(const Offset(5, 5));
+        await tester.pump();
+        expect(
+          tester
+              .widgetList<DiscCell>(find.byType(DiscCell))
+              .where((c) => c.isPreview),
+          isEmpty,
+        );
+
+        await cancelTouch.up();
+        await tester.pump();
+        expect(tappedColumns, [5]);
       },
     );
   });
