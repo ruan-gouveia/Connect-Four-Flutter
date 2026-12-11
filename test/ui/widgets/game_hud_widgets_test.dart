@@ -14,14 +14,14 @@ import 'package:connect_four_flutter/ui/widgets/status_banner.dart';
 
 void main() {
   group('HeaderTitle', () {
-    testWidgets('renders tilted pink NbBox with Lig 4 title', (
+    testWidgets('renders tilted pink NbBox with Connect 4 title', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: Center(child: HeaderTitle()))),
       );
 
-      expect(find.text('Lig 4'), findsOneWidget);
+      expect(find.text('Connect 4'), findsOneWidget);
 
       final nbBox = tester.widget<NbBox>(find.byType(NbBox));
       expect(nbBox.color, NbColors.pink);
